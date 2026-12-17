@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>PO Terminal</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="logo">◆</span> PO<span class="dim">·</span>TERMINAL</div>
+    <div class="status"><span id="dot" class="dot"></span><span id="statusText">connexion…</span></div>
+    <div class="spacer"></div>
+    <div class="uid" id="uid">—</div>
+    <div class="acct-switch" id="acctSwitch">
+      <button data-account="demo" class="on">DÉMO</button>
+      <button data-account="real">RÉEL</button>
+    </div>
+    <div class="balance-box"><span class="lbl" id="balLabel">Solde démo</span><b id="balance">—</b></div>
+  </header>
+
+  <main>
+    <aside class="assets">
+      <div class="assets-head">
+        <input id="search" type="search" placeholder="Rechercher un actif…" autocomplete="off">
+      </div>
+      <div id="assetList" class="asset-list"></div>
+    </aside>
+
+    <section class="chart-panel">
+      <div class="chart-head">
+        <div class="sym-block">
+          <div id="symName" class="sym">Aucun actif</div>
+          <div id="symMeta" class="meta">sélectionne un actif à gauche</div>
+        </div>
+        <div class="quote">
+          <div id="price" class="price">—</div>
+          <div id="priceDelta" class="delta">—</div>
+        </div>
+        <div class="periods" id="periods">
+          <button data-p="60" class="on">1m</button>
+          <button data-p="120">2m</button>
+          <button data-p="300">5m</button>
+          <button data-p="900">15m</button>
+        </div>
+      </div>
+      <div class="canvas-wrap"><canvas id="chart"></canvas></div>
+      <div class="chart-foot"><span id="lastTick">En attente de ticks…</span></div>
+    </section>
+
+    <aside class="trade">
+      <div class="ticket">
+        <div class="ticket-row">
+          <label for="amount">Montant ($)</label>
+          <input id="amount" type="number" min="1" step="1" value="1">
+        </div>
+        <div class="ticket-row">
+          <label for="duration">Expiration</label>
+          <select id="duration">
+            <option value="60">60 s</option>
+            <option value="120">120 s</option>
+            <option value="300">300 s</option>
+          </select>
+        </div>
+        <div class="actions">
+          <button id="btnCall" class="buy" title="Parier à la hausse">▲ CALL</button>
+          <button id="btnPut" class="sell" title="Parier à la baisse">▼ PUT</button>
+        </div>
+        <div class="hint" id="ticketHint">Démo uniquement — ordres réels désactivés.</div>
+      </div>
+
+      <div class="section">
+        <h3>Positions ouvertes <span id="openedCount" class="count">0</span></h3>
+        <div id="opened" class="deals"></div>
+      </div>
+      <div class="section">
+        <h3>Derniers résultats</h3>
+        <div id="closed" class="deals"></div>
+      </div>
+      <div class="section log">
+        <h3>Journal</h3>
+        <div id="log"></div>
+      </div>
+    </aside>
+  </main>
+
+  <div id="toasts"></div>
+  <script src="app.js"></script>
+</body>
+</html>
