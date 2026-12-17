@@ -69,6 +69,24 @@
         <div class="hint" id="ticketHint">Démo uniquement — ordres réels désactivés.</div>
       </div>
 
+      <div class="section bot" id="botPanel">
+        <h3>Bot <span id="botState" class="count">arrêté</span></h3>
+        <div class="bot-grid">
+          <div><label for="botStake">Mise ($)</label><input id="botStake" type="number" min="1" step="1" value="1"></div>
+          <div><label for="botMart">Martingale (crans)</label><input id="botMart" type="number" min="0" max="5" value="0"></div>
+          <div><label for="botFast">EMA rapide</label><input id="botFast" type="number" min="2" max="30" value="3"></div>
+          <div><label for="botSlow">EMA lente</label><input id="botSlow" type="number" min="3" max="60" value="8"></div>
+          <div><label for="botMax">Trades max</label><input id="botMax" type="number" min="1" value="20"></div>
+          <div><label for="botSL">Stop-loss ($)</label><input id="botSL" type="number" min="1" value="10"></div>
+        </div>
+        <div class="bot-stats" id="botStats">—</div>
+        <div class="actions bot-actions">
+          <button id="btnBotStart" class="bot-go">▶ DÉMARRER</button>
+          <button id="btnBotStop" class="bot-halt" disabled>■ STOP</button>
+        </div>
+        <div class="hint" id="botHint">Croisement EMA sur clôture · 1 position à la fois · démo.</div>
+      </div>
+
       <div class="section">
         <h3>Positions ouvertes <span id="openedCount" class="count">0</span></h3>
         <div id="opened" class="deals"></div>

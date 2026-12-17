@@ -419,6 +419,76 @@
     setTimeout(updateTicketMode, 700);
   }
 
+  /* ---------- bot ---------- */
+  function renderBot(b) {
+    if (!b) return;
+    state.bot = b;
+    const on = !!b.running;
+    $("botState").textContent = on ? "en course" : "arrêté";
+    $("botState").className = "count" + (on ? " on" : "");
+    $("btnBotStart").disabled = on;
+    $("btnBotStop").disabled = !on;
+    const s = b.stats || {};
+    const parts = [
+      `${s.trades || 0} trades`,
+      `${s.wins || 0}W/${s.losses || 0}L`,
+      s.trades ? `${s.winRate}%` : null,
+      `P&L ${(s.pnl || 0) >= 0 ? "+" : ""}${fmtMoney(s.pnl || 0)}$`,
+    ];
+    if (b.config?.martingale) parts.push(`cran ${s.step || 0}/${b.config.martingale}`);
+    parts.push(`${b.candles || 0} bougies`);
+    if (b.active) parts.push(`pos ${b.active.action.toUpperCase()} ${b.active.stake}$`);
+    if (b.pending) parts.push("ordre en vol…");
+    if (!on && b.stopReason) parts.push(b.stopReason);
+    $("botStats").textContent = parts.filter(Boolean).join(" · ");
+    const hint = $("botHint");
+    if (on && b.config) hint.textContent = `${b.config.account === "real" ? "RÉEL" : "DÉMO"} · ${b.config.asset} ${b.config.period}s · EMA ${b.config.fast}/${b.config.slow} · SL ${b.config.stopLoss}$ · max ${b.config.maxTrades}`;
+    else hint.textContent = "Croisement EMA sur clôture · 1 position à la fois · démo.";
+    hint.className = "hint" + (b.config?.account === "real" ? " real" : "");
+  }
+
+  async function startBot() {
+    if (!state.current) return toast("Choisis d'abord un actif", "warn");
+    const acc = state.account;
+    if (!activeAcc().connected) return toast("Compte non connecté", "err");
+    if (acc === "real") {
+      if (!state.allowRealTrading) return toast("Trading réel désactivé (lecture seule)", "warn");
+      if (!confirm("Lancer le bot sur le compte RÉEL ?")) return;
+    }
+    const body = {
+      account: acc,
+      asset: state.current,
+      period: state.period,
+      stake: Number($("botStake").value),
+      fast: Number($("botFast").value),
+      slow: Number($("botSlow").value),
+      maxTrades: Number($("botMax").value),
+      stopLoss: Number($("botSL").value),
+      martingale: Number($("botMart").value),
+      allowReal: acc === "real",
+    };
+    try {
+      const r = await fetch("/api/bot/start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok) return toast(j.error || "Démarrage refusé", "err");
+      renderBot(j.bot);
+      toast(`Bot lancé — ${acc.toUpperCase()} ${state.current}`, "ok");
+    } catch {
+      toast("Serveur injoignable", "err");
+    }
+  }
+
+  async function stopBot() {
+    try {
+      const r = await fetch("/api/bot/stop", { method: "POST" });
+      const j = await r.json().catch(() => ({}));
+      if (j.bot) renderBot(j.bot);
+      toast("Bot arrêté", "warn");
+    } catch {
+      toast("Serveur injoignable", "err");
+    }
+  }
+
   /* ---------- SSE ---------- */
   function handle(msg) {
     switch (msg.type) {
@@ -450,6 +520,7 @@
           syncPeriodButtons();
         }
         if (msg.history && msg.history.asset === state.current) applyHistory(msg.history);
+        if (msg.bot) renderBot(msg.bot);
         renderAccountUI();
         if (!msg.current && !state.current && state.assets.length) {
           const def = state.assets.find((a) => a.symbol === "EURUSD_otc") || state.assets[0];
@@ -483,6 +554,18 @@
         if (k === state.account) { renderOpened(); renderClosed(); }
         break;
       }
+      case "bot_state":
+        renderBot(msg.bot);
+        break;
+      case "bot_log":
+        log(msg.line);
+        break;
+      case "bot_trade":
+        if (msg.trade?.phase === "close") {
+          const w = msg.trade.win;
+          toast(`Bot ${w ? "gagné" : "perdu"} ${msg.trade.profit >= 0 ? "+" : ""}${fmtMoney(msg.trade.profit)}$`, w ? "ok" : "err");
+        }
+        break;
       case "tick":
         for (const row of msg.data || []) {
           if (row[0] === state.current) onTick(row[1], row[2]);
@@ -583,6 +666,8 @@
   });
   $("btnCall").addEventListener("click", () => sendOrder("call"));
   $("btnPut").addEventListener("click", () => sendOrder("put"));
+  $("btnBotStart").addEventListener("click", startBot);
+  $("btnBotStop").addEventListener("click", stopBot);
   window.addEventListener("resize", requestDraw);
   new ResizeObserver(requestDraw).observe(canvas.parentElement);
   setInterval(() => { if ((activeAcc().opened || []).length) renderOpened(); }, 1000);

@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { PoClient } from "./po-client.mjs";
+import { Bot } from "./bot.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT || 8787);
@@ -77,24 +78,47 @@ function subscribe(asset, period) {
 }
 
 let lastOrderAccount = "demo";
-function placeOrder(accountName, { asset, amount, action, time }) {
+function placeOrder(accountName, { asset, amount, action, time, requestId }) {
   const acc = accounts[accountName];
   if (!acc || !acc.client || !acc.client.ws) throw new Error("compte " + accountName + " non connecté");
   if (accountName === "real" && !ALLOW_REAL) throw new Error("trading réel désactivé (lecture seule)");
   lastOrderAccount = accountName;
-  const requestId = Math.floor(Date.now() / 1000) % 1000000 * 1000 + Math.floor(Math.random() * 1000);
+  const rid = Number.isFinite(Number(requestId)) && requestId != null
+    ? Number(requestId)
+    : Math.floor(Date.now() / 1000) % 1000000 * 1000 + Math.floor(Math.random() * 1000);
   const payload = {
     asset,
     amount: Number(amount),
     action: action === "put" ? "put" : "call",
     isDemo: accountName === "demo" ? 1 : 0,
-    requestId,
+    requestId: rid,
     optionType: 100,
     time: Number(time) || 60,
   };
   acc.client.emitEvent("openOrder", payload);
   return payload;
 }
+
+// ---------- bot ----------
+const bot = new Bot({
+  placeOrder,
+  getPayout: (sym) => {
+    const a = state.assets.find((x) => x.symbol === sym);
+    return a ? a.payout : 0;
+  },
+  getBalance: () => {
+    const name = bot.config?.account === "real" ? "real" : "demo";
+    return accounts[name].balance;
+  },
+  journalPath: path.join(__dirname, "bot-journal.jsonl"),
+  allowRealGlobal: ALLOW_REAL,
+});
+bot.on("log", (line) => {
+  broadcast({ type: "bot_log", line });
+  console.log("[bot]", line);
+});
+bot.on("state", (s) => broadcast({ type: "bot_state", bot: s }));
+bot.on("trade", (t) => broadcast({ type: "bot_trade", trade: t }));
 
 // ---------- connexion d'un compte ----------
 function connectAccount(name) {
@@ -122,9 +146,16 @@ function connectAccount(name) {
   client.on("updateClosedDeals", (d) => {
     acc.closed = (d || []).slice(0, 40);
     broadcast({ type: "closed", account: name, deals: acc.closed });
+    bot.onClosed(acc.closed);
   });
-  client.on("successopenOrder", (d) => broadcast({ type: "open_ok", account: lastOrderAccount, data: d }));
-  client.on("failopenOrder", (d) => broadcast({ type: "open_fail", account: lastOrderAccount, data: d }));
+  client.on("successopenOrder", (d) => {
+    broadcast({ type: "open_ok", account: lastOrderAccount, data: d });
+    bot.onOpenOk(d);
+  });
+  client.on("failopenOrder", (d) => {
+    broadcast({ type: "open_fail", account: lastOrderAccount, data: d });
+    bot.onOpenFail(d);
+  });
   client.on("successcloseOrder", (d) => broadcast({ type: "close", account: name, data: d }));
   client.on("NotAuthorized", () => {
     acc.connected = false;
@@ -143,10 +174,14 @@ function connectAccount(name) {
       state.assets = summarizeAssets(d || []);
       broadcast({ type: "assets", assets: state.assets });
     });
-    client.on("updateStream", (d) => broadcast({ type: "tick", data: d }));
+    client.on("updateStream", (d) => {
+      broadcast({ type: "tick", data: d });
+      bot.feedTicks(d);
+    });
     client.on("updateHistoryNewFast", (d) => {
       state.history = d;
       broadcast({ type: "history", data: d });
+      bot.feedHistory(d);
     });
   }
 
@@ -219,6 +254,7 @@ const server = http.createServer(async (req, res) => {
       history: state.history,
       connected: state.connected,
       uid: UID,
+      bot: bot.snapshot(),
     });
     const hb = setInterval(() => { try { res.write(": hb\n\n"); } catch {} }, 15000);
     req.on("close", () => { clearInterval(hb); sseClients.delete(res); });
@@ -233,7 +269,40 @@ const server = http.createServer(async (req, res) => {
     res.end(JSON.stringify({
       ok: true, uid: UID, assets: state.assets.length, current: state.current, period: state.period,
       sse: sseClients.size, allowRealTrading: ALLOW_REAL, accounts: acc,
+      bot: { running: bot.running, trades: bot.stats.trades, pnl: bot.stats.pnl },
     }));
+    return;
+  }
+
+  if (req.method === "GET" && url.pathname === "/api/bot") {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ ok: true, bot: bot.snapshot() }));
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/bot/start") {
+    try {
+      const b = await readJson(req);
+      const cfg = {
+        ...b,
+        asset: b.asset || state.current || "EURUSD_otc",
+        period: Number(b.period || state.period || 60),
+        account: b.account === "real" ? "real" : "demo",
+      };
+      const snap = bot.start(cfg);
+      subscribe(bot.config.asset, bot.config.period);
+      res.writeHead(200, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: true, bot: snap }));
+    } catch (e) {
+      res.writeHead(400, { "Content-Type": "application/json" });
+      res.end(JSON.stringify({ ok: false, error: e.message }));
+    }
+    return;
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/bot/stop") {
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ ok: true, bot: bot.stop("arrêt manuel") }));
     return;
   }
 

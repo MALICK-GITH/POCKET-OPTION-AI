@@ -3,9 +3,12 @@
 Terminal de trading web local pour PocketOption (démo + réel en lecture seule), construit sur l'API WebSocket non officielle de la plateforme.
 
 ```
-public/  UI (HTML/CSS/JS, zéro dépendance)
+public/          UI (HTML/CSS/JS, zéro dépendance)
 server.mjs       pont PocketOption WebSocket -> HTTP + SSE
 po-client.mjs    client Socket.IO v4 (auth, trames binaires 451-)
+bot.mjs          moteur du bot (EMA cross + garde-fous)
+bot-backtest.mjs backtest sur l'historique fast
+test_bot.mjs     test moteur hors réseau
 ```
 
 ## Ce que ça fait
@@ -44,15 +47,42 @@ Variables d'environnement : `PORT` (8787), `PO_TOKEN`, `PO_UID`, `PO_REGION` (`e
 - Réel : `real.token` ou fichier `real_cookie.txt` contenant le cookie `ci_session` (URL-encodé ou décodé — décodé recommandé).
 - `allowRealTrading: true` débloque les boutons CALL/PUT sur le compte réel (confirmation `confirm()` côté UI). À n'activer qu'en connaissance de cause.
 
+## Bot
+
+Moteur dans `bot.mjs`, piloté depuis le panneau **Bot** de l'interface ou par l'API. Démo par défaut, jamais de réel sans opt-in explicite.
+
+- **Stratégie** : croisement de deux EMA sur clôtures de bougies (bougies construites depuis `updateStream`, réamorcées par `updateHistoryNewFast`). Signal haussier → CALL, baissier → PUT. Une position à la fois.
+- **Garde-fous** : `stopLoss`, `takeProfit`, `maxTrades`, `maxConsecutiveLosses`, `martingale` (crans, optionnel, s'arrête quand épuisée), filtre `minPayout`.
+- **Réel** : refusé tant que `allowRealTrading` (session.json) / `PO_ALLOW_REAL=1` n'est pas actif ET que le panneau n'est pas en mode RÉEL avec confirmation.
+- **Journal** : `bot-journal.jsonl` (start / open / close / stop), plus le flux SSE (`bot_state`, `bot_log`, `bot_trade`).
+
+### Backtest
+
+```powershell
+node bot-backtest.mjs EURUSD_otc 60 3 8      # EMA 3/8 + variante martingale
+node bot-backtest.mjs EURUSD_otc 60 grid     # balayage fast x slow, top 12
+```
+
+Précision : l'historique fast de PocketOption ne couvre qu'une poignée de bougies (~13 en 1 min) — le backtest est indicatif. Pour un vrai échantillon, accumuler les ticks dans le temps.
+
+### Test moteur hors réseau
+
+```powershell
+node test_bot.mjs     # bougies synthétiques, croisement, gain, martingale, stop-loss, garde-fou réel
+```
+
 ## API locale
 
 | Route | Rôle |
 |---|---|
-| `GET /events` | flux SSE (snapshot, assets, balance, opened, closed, tick, history, open_ok, open_fail, close, status) |
+| `GET /events` | flux SSE (snapshot, assets, balance, opened, closed, tick, history, open_ok, open_fail, close, status, bot_state, bot_log, bot_trade) |
 | `POST /api/subscribe` `{asset, period}` | change d'actif / de période |
 | `POST /api/order` `{account, asset, amount, action, time}` | `openOrder` (`account`: `demo` (défaut) ou `real`) |
 | `POST /api/refill` | refill solde démo (`td/refill`) |
 | `GET /api/health` | état des connexions et compteurs |
+| `GET /api/bot` | snapshot du bot (config, stats, position active, journal récent) |
+| `POST /api/bot/start` | démarre le bot (`asset`, `period`, `stake`, `fast`, `slow`, `maxTrades`, `stopLoss`, `takeProfit`, `martingale`, `account`) |
+| `POST /api/bot/stop` | arrête le bot (kill-switch) |
 
 ## Protocole PocketOption (résumé)
 
